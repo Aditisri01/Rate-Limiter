@@ -52,25 +52,62 @@ First 3 requests return 200, rest return 429.
 
 ## Configuration
 
-Edit `storage/memory.go` to adjust rate limiting parameters:
+### Static Configuration (Go)
+
+Edit [storage/memory.go](storage/memory.go) to adjust rate limiting parameters:
 
 ```go
 // Line 28 - Adjust capacity and refill rate
 NewTokenBucket(capacity, rate)
 ```
 
-### Parameters
-
+**Parameters:**
 - **Capacity**: Max requests allowed in burst (default: 3)
 - **Rate**: Tokens refilled per second (default: 0, no refill)
 
-### Examples
-
+**Examples:**
 ```go
 NewTokenBucket(5, 1)   // 5 per burst, 1 per sec
 NewTokenBucket(10, 2)  // 10 per burst, 2 per sec
 NewTokenBucket(3, 0)   // No refill
 ```
+
+### Dynamic Configuration (Lua)
+
+Use Lua scripts to define rate limits based on client IP:
+
+```bash
+./server    # Automatically loads ./config.lua
+```
+
+Or specify a custom Lua file:
+```bash
+LUA_CONFIG=./config_advanced.lua ./server
+```
+
+**Lua Script Example:**
+```lua
+-- config.lua
+function get_limits(ip)
+    -- Localhost gets high limits
+    if ip == "127.0.0.1" then
+        return 1000, 100  -- capacity, rate
+    end
+    
+    -- Known premium clients
+    local premium_ips = {["192.168.1.100"] = true}
+    if premium_ips[ip] then
+        return 100, 10
+    end
+    
+    -- Default for others
+    return 10, 1
+end
+```
+
+**Available Functions:**
+- `get_limits(ip)` - Returns (capacity, rate) for a client IP
+- `should_block(ip)` (optional) - Returns true to block client
 
 After modifying configuration, rebuild:
 
@@ -89,6 +126,41 @@ Request flow:
 5. If no, return 429
 
 Tokens are refilled at the configured rate (tokens/second).
+
+## Lua Integration
+
+The rate-limiter supports dynamic configuration via Lua scripts. This allows per-IP rate limiting without recompilation.
+
+**How Lua Config Works:**
+1. Server starts and loads `config.lua` (or custom file via `LUA_CONFIG` env var)
+2. Each new client IP calls `get_limits(ip)` to determine its rate limits
+3. Token bucket created with those limits
+4. Optional `should_block(ip)` function for additional control
+
+**Benefits:**
+- Change limits without recompiling
+- Different limits for different clients
+- Tier-based access (free/premium)
+- Dynamic IP-based rules
+
+**Example: Tier-Based Limits**
+```lua
+function get_limits(ip)
+    if is_premium_client(ip) then
+        return 1000, 100
+    else
+        return 20, 2
+    end
+end
+
+function is_premium_client(ip)
+    return ip == "192.168.1.100" or ip == "10.0.0.50"
+end
+```
+
+**Example Files:**
+- [config.lua](config.lua) - Basic IP-based limits
+- [config_advanced.lua](config_advanced.lua) - Tier-based rules
 
 ## Project Structure
 
